@@ -2,8 +2,10 @@
 #pragma once
 
 #include "CaptionPresenter.h"
+#include "HySimulMT.h"
 #include "LiveAsr.h"
 #include "LiveSentences.h"
+#include "SimulCaption.h"
 #include <QCache>
 #include <QElapsedTimer>
 #include <QQueue>
@@ -51,15 +53,20 @@ class LiveTranslation final : public QObject {
     Q_PROPERTY(bool downloading READ downloading NOTIFY changed)
     Q_PROPERTY(double downloadProgress READ downloadProgress NOTIFY changed)
     Q_PROPERTY(qint64 downloadBytes READ downloadBytes CONSTANT)
+    Q_PROPERTY(QString simulUrl READ simulUrl WRITE setSimulUrl NOTIFY changed)
+    Q_PROPERTY(bool simulConnected READ simulConnected NOTIFY changed)
+    Q_PROPERTY(double simulLatencyMs READ simulLatencyMs NOTIFY changed)
+    Q_PROPERTY(int simulRebuilds READ simulRebuilds NOTIFY changed)
 public:
-    enum Provider { Local, OpenAi, MyMemory };
+    // Values are saved in live-translation.ini: append only.
+    enum Provider { Local, OpenAi, MyMemory, SimulMT };
     enum Source { VeyraAudio, WindowsCaptions, ScreenText };
     enum ScreenRegion { BottomSubtitles, BottomWide, TopSubtitles, WholePicture, CustomRegion };
     explicit LiveTranslation(const QString& directory, QObject* parent = nullptr);
     ~LiveTranslation() override;
     bool sourceSupported() const;
     static bool screenTextSupported();
-    bool screenTextWanted() const { return enabled_ && recognitionSource_ == ScreenText; }
+    bool screenTextWanted() const { return enabled_ && provider_ != SimulMT && recognitionSource_ == ScreenText; }
     int screenRegion() const { return screenRegion_; }
     QRectF customRegion() const { return customRegion_; }
     QRectF screenTextRect() const;
@@ -102,6 +109,11 @@ public:
     bool downloading() const { return assets_.downloads.downloading(); }
     double downloadProgress() const { return double(assets_.downloads.received()) / double(downloadBytes()); }
     qint64 downloadBytes() const { return assets_.downloads.totalBytes(); }
+    QString simulUrl() const { return simulUrl_; }
+    bool simulConnected() const { return simul_.connected(); }
+    double simulLatencyMs() const { return simul_.averageLatencyMs(); }
+    int simulRebuilds() const { return simul_.rebuilds(); }
+    void setSimulUrl(QString value);
 
     void setEnabled(bool value);
     void setProvider(int value);
@@ -185,6 +197,9 @@ private:
 
     TranslationAssets assets_;
     LiveAsr asr_;
+    HySimulMT simul_;
+    SimulCaption simulCaption_;
+    QString simulUrl_;
     QSettings settings_;
     QNetworkAccessManager remoteNetwork_, localNetwork_;
     QProcess reader_, server_;

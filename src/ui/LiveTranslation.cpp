@@ -176,7 +176,7 @@ QRectF boundedRegion(QRectF r) {
 LiveTranslation::LiveTranslation(const QString& directory, QObject* parent)
     : QObject(parent), assets_(directory), asr_(directory),
       settings_(QDir(directory).filePath(QStringLiteral("live-translation.ini")), QSettings::IniFormat) {
-    provider_ = std::clamp(settings_.value(QStringLiteral("provider"), int(Local)).toInt(), int(Local), int(MyMemory));
+    provider_ = std::clamp(settings_.value(QStringLiteral("provider"), int(Local)).toInt(), int(Local), int(SimulMT));
     sourceLanguage_ = settings_.value(QStringLiteral("source")).toString();
     targetLanguage_ = settings_.value(QStringLiteral("target"), QLocale().bcp47Name()).toString();
     if (!sourceLanguage_.isEmpty() && !languageCode(sourceLanguage_)) sourceLanguage_ = QStringLiteral("en");
@@ -186,6 +186,8 @@ LiveTranslation::LiveTranslation(const QString& directory, QObject* parent)
     showOriginal_ = settings_.value(QStringLiteral("original"), true).toBool();
     apiBase_ = settings_.value(QStringLiteral("apiBase")).toString();
     apiModel_ = settings_.value(QStringLiteral("apiModel")).toString();
+    simulUrl_ = settings_.value(QStringLiteral("simulUrl")).toString();
+    simul_.setUrl(QUrl(simulUrl_));
 
     useGpu_ = settings_.value(QStringLiteral("gpu"), true).toBool();
     const int legacySource = settings_.value(QStringLiteral("captionSource"), 0).toInt() == 1
@@ -217,6 +219,19 @@ LiveTranslation::LiveTranslation(const QString& directory, QObject* parent)
         emit changed();
     });
     connect(&asr_, &LiveAsr::changed, this, &LiveTranslation::changed);
+    connect(&simul_, &HySimulMT::changed, this, &LiveTranslation::changed);
+    connect(&simul_, &HySimulMT::sessionRestarted, this, [this] { simulCaption_.breakLine(); });
+    connect(&simul_, &HySimulMT::output, this, [this](const QString& text, const QString& source,
+                                                    const QString& full, bool hasFull, qint64 latencyMs) {
+        if (!enabled_ || provider_ != SimulMT || !active_) return;
+        bool shown = false;
+        if (hasFull) shown = simulCaption_.replaceSource(full.toStdU16String());
+        shown = simulCaption_.append(text.toStdU16String(), source.toStdU16String(), clock_.elapsed()) || shown;
+        if (qEnvironmentVariableIntValue("VEYRA_TEST_LIVE_TEXT_LOG") == 1)
+            log::info("hy-simulmt", std::format("test-text={} source={} latencyMs={}",
+                text.toStdString(), source.toStdString(), latencyMs));
+        if (shown) emit captionChanged();
+    });
     connect(&asr_, &LiveAsr::audioDiscontinuity, this, &LiveTranslation::resetCaption);
     connect(&asr_, &LiveAsr::finalText, this, [this](const QString& text, const QString& language, qint64 endUs,
                                                    const std::vector<SpeechMark>& marks, bool early) {
@@ -281,6 +296,8 @@ LiveTranslation::~LiveTranslation() {
     server_.disconnect(this);
     asr_.disconnect(this);
     asr_.setEnabled(false);
+    simul_.disconnect(this);
+    simul_.setEnabled(false);
     cancelRequest();
     stopLocal();
     for (auto* process : {&reader_, &server_}) {
@@ -301,6 +318,7 @@ bool LiveTranslation::screenTextSupported() {
 }
 
 bool LiveTranslation::sourceSupported() const {
+    if (provider_ == SimulMT) return true; // always Veyra's own audio
     if (recognitionSource_ == ScreenText) return screenTextSupported();
     return recognitionSource_ != WindowsCaptions || windowsCaptionsSupported();
 }
@@ -331,6 +349,7 @@ int LiveTranslation::screenTextIntervalMs() const {
 }
 
 QString LiveTranslation::sourceLanguage() const {
+    if (provider_ == SimulMT) return QStringLiteral("en");
     if (recognitionSource_ == VeyraAudio && recognitionModel_ == asr::Parakeet) return QStringLiteral("en");
     return sourceLanguage_;
 }
@@ -339,10 +358,15 @@ QString LiveTranslation::status() const {
     auto& downloads = assets_.downloads;
     if (provider_ == Local && (downloads.downloading() || (!modelInstalled() && !downloads.status().isEmpty())))
         return downloads.status();
+    if (provider_ == SimulMT && enabled_ && status_.isEmpty()) return simul_.status();
     return status_;
 }
 
 LiveTranslation::DisplayCaption LiveTranslation::displayCaption() const {
+    if (provider_ == SimulMT) {
+        const auto view = simulCaption_.view();
+        return {QString::fromStdU16String(view.original), QString::fromStdU16String(view.translated), {}};
+    }
     if (recognitionSource_ == ScreenText)
         return screenPresenter_.shown() ? *screenPresenter_.shown() : DisplayCaption{};
     const auto now = clock_.elapsed();
@@ -384,6 +408,10 @@ void LiveTranslation::setEnabled(bool value) {
         setStatus(tr("请填写 HTTPS 接口地址和模型名，本机服务可使用 HTTP"));
         return;
     }
+    if (value && provider_ == SimulMT && !SimulWebSocket::validUrl(QUrl(simulUrl_))) {
+        setStatus(tr("请填写同传服务地址，例如 ws://192.168.1.20:8094/translate/ws"));
+        return;
+    }
     enabled_ = value;
     raw_.clear();
     resetCaption();
@@ -402,10 +430,12 @@ void LiveTranslation::setEnabled(bool value) {
         assets_.refreshInstalled();
         configureAsr();
     }
-    asr_.setEnabled(value && recognitionSource_ == VeyraAudio);
+    asr_.setEnabled(value && recognitionSource_ == VeyraAudio && provider_ != SimulMT);
+    simul_.setEnabled(value && provider_ == SimulMT);
     if (value) {
         lastSummaryAt_ = clock_.elapsed();
-        status_ = recognitionSource_ == WindowsCaptions ? tr("请打开 Windows 实时字幕")
+        status_ = provider_ == SimulMT ? QString{}
+            : recognitionSource_ == WindowsCaptions ? tr("请打开 Windows 实时字幕")
             : recognitionSource_ == ScreenText ? tr("正在启动画面文字识别…") : QString{};
         timer_.start();
     } else {
@@ -419,7 +449,7 @@ void LiveTranslation::setEnabled(bool value) {
 }
 
 void LiveTranslation::setProvider(int value) {
-    if (value < Local || value > MyMemory || provider_ == value) return;
+    if (value < Local || value > SimulMT || provider_ == value) return;
     setEnabled(false);
     provider_ = value;
     if (provider_ == MyMemory && sourceLanguage_.isEmpty()) sourceLanguage_ = QStringLiteral("en");
@@ -566,6 +596,20 @@ void LiveTranslation::setApiModel(QString value) {
     emit changed();
 }
 
+void LiveTranslation::setSimulUrl(QString value) {
+    value = value.trimmed().left(1024);
+    if (simulUrl_ == value) return;
+    // Same as the API address: editing it turns translation off, so a half-typed
+    // address never opens connections.
+    if (provider_ == SimulMT) setEnabled(false);
+    simulUrl_ = std::move(value);
+    const QUrl url(simulUrl_);
+    if (simulUrl_.isEmpty() || SimulWebSocket::validUrl(url))
+        settings_.setValue(QStringLiteral("simulUrl"), simulUrl_);
+    simul_.setUrl(url);
+    emit changed();
+}
+
 void LiveTranslation::setApiKey(const QString& value) {
     if (value.contains(QLatin1Char('\r')) || value.contains(QLatin1Char('\n'))) return;
     const auto key = value.trimmed().left(2048).toUtf8();
@@ -594,6 +638,7 @@ void LiveTranslation::setPlayback(quint64 session, bool active, bool discontinui
     session_ = session;
     active_ = active;
     asr_.setPlayback(active, sourceChanged || discontinuity);
+    simul_.setPlayback(active, sourceChanged || discontinuity);
     if (enabled_) resetCaption();
 }
 
@@ -889,7 +934,8 @@ void LiveTranslation::resetCaption() {
     screenRetries_ = 0;
     screenRetryAt_ = 0;
     const bool screenWasShown = screenPresenter_.clear(screenLine_);
-    const bool wasShown = !rows_.empty() || screenWasShown || speechShown_ || !speechDraft_.isEmpty();
+    const bool simulWasShown = simulCaption_.clear();
+    const bool wasShown = !rows_.empty() || screenWasShown || simulWasShown || speechShown_ || !speechDraft_.isEmpty();
     rows_.clear();
     speechReady_.clear();
     speechShown_.reset();
@@ -911,6 +957,11 @@ void LiveTranslation::cancelRequest() {
 void LiveTranslation::tick() {
     const auto now = clock_.elapsed();
     if (now - lastSummaryAt_ >= 10000) summarize(now);
+    if (provider_ == SimulMT) {
+        // Recognition and translation both happen on the Hy-SimulMT service.
+        if (simulCaption_.tick(now)) emit captionChanged();
+        return;
+    }
     if (recognitionSource_ == WindowsCaptions && !readerStarted_ && reader_.state() == QProcess::NotRunning) {
         readerStarted_ = true;
         reader_.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--read-live-captions")});

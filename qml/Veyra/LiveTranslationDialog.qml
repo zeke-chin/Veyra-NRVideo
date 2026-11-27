@@ -25,12 +25,14 @@ DialogLayer {
     readonly property var translation: veyra.liveTranslation || null
     readonly property bool supported: translation !== null && translation.supported
     readonly property int provider: translation ? translation.provider : 0
+    // Hy-SimulMT recognises and translates on a LAN service: no source, language or model choice here.
+    readonly property bool simul: provider === 3
     readonly property int source: translation ? translation.recognitionSource : 0
     readonly property bool screenSource: source === 2
     readonly property int region: translation ? translation.screenRegion : 0
     readonly property rect customRegion: translation ? translation.customRegion : Qt.rect(0.08, 0.70, 0.84, 0.27)
 
-    readonly property bool useVeyraAudio: translation !== null && translation.recognitionSource === 0
+    readonly property bool useVeyraAudio: translation !== null && (translation.recognitionSource === 0 || simul)
     readonly property bool englishOnly: useVeyraAudio && translation.recognitionModel === 0
     readonly property var recognitionSources: [
         {id: "0", label: qsTr("Veyra 音频")},
@@ -71,7 +73,8 @@ DialogLayer {
     readonly property var providers: [
         {id: "0", label: qsTr("本地模型")},
         {id: "1", label: qsTr("自定义 API（OpenAI 兼容）")},
-        {id: "2", label: "MyMemory"}
+        {id: "2", label: "MyMemory"},
+        {id: "3", label: qsTr("Hy-SimulMT 同传（局域网）")}
     ]
     readonly property var languages: [
         {id: "zh-CN", label: qsTr("简体中文")}, {id: "zh-TW", label: qsTr("繁體中文")},
@@ -89,7 +92,7 @@ DialogLayer {
 
     DialogGroup {
         VRow {
-            visible: root.translation !== null
+            visible: root.translation !== null && !root.simul
             label: qsTr("字幕来源")
             hintBelow: true
             hint: root.screenSource
@@ -216,6 +219,8 @@ DialogLayer {
             hintBelow: true
             hint: root.provider === 0
                 ? qsTr("在本机运行，字幕文本留在本机。")
+                : root.simul
+                ? qsTr("启用后会把 Veyra 播放的声音发送到局域网内的同传服务，英文识别和中文翻译都在那台机器上完成。")
                 : qsTr("启用后会把识别出的字幕文本发送给所选服务。")
             VSelect {
                 objectName: "live-translation-provider"
@@ -226,7 +231,7 @@ DialogLayer {
             }
         }
         VRow {
-            visible: root.supported
+            visible: root.supported && !root.simul
             label: qsTr("原文语言")
             hintBelow: root.screenSource
             hint: root.screenSource ? qsTr("画面文字按此语言识别，“自动识别原文”按英语识别；其他语言需在 Windows 中安装对应语言。") : ""
@@ -238,7 +243,7 @@ DialogLayer {
             }
         }
         VRow {
-            visible: root.supported
+            visible: root.supported && !root.simul
             label: qsTr("翻译成")
             VSelect {
                 objectName: "live-translation-target"
@@ -258,7 +263,7 @@ DialogLayer {
     }
 
     DialogGroup {
-        visible: root.useVeyraAudio
+        visible: root.useVeyraAudio && !root.simul
         VRow {
             label: qsTr("语音识别模型")
             VSelect {
@@ -396,6 +401,21 @@ DialogLayer {
             }
         }
     }
+    DialogGroup {
+        visible: root.supported && root.simul
+        VRow {
+            label: qsTr("服务地址")
+            hintBelow: true
+            hint: qsTr("英文 → 中文，固定方向。只在可信局域网内使用，服务不做鉴权。")
+            DialogTextField {
+                objectName: "live-translation-simul-url"
+                implicitWidth: 248
+                placeholder: "ws://192.168.1.20:8094/translate/ws"
+                text: root.translation && root.translation.simulUrl !== undefined ? root.translation.simulUrl : ""
+                onTyped: value => { root.translation.simulUrl = value }
+            }
+        }
+    }
     Text {
         objectName: "live-translation-status"
         Layout.fillWidth: true
@@ -408,12 +428,26 @@ DialogLayer {
     }
     Text {
         Layout.fillWidth: true
-        visible: root.translation && root.translation.enabled &&
+        visible: root.translation && root.translation.enabled && !root.simul &&
             (root.translation.recognitionRtf > 0 || root.translation.averageTranslationMs > 0 || root.translation.skippedSentences > 0)
         text: !root.translation ? "" : qsTr("识别实时倍率 %1 · 翻译平均 %2 ms · 跳过 %3 句")
             .arg(Number(root.translation.recognitionRtf ?? 0).toFixed(2))
             .arg(Math.round(root.translation.averageTranslationMs ?? 0))
             .arg(root.translation.skippedSentences ?? 0)
+        color: Theme.t2
+        font.family: Theme.fontUi
+        font.pixelSize: Theme.fsBody
+        wrapMode: Text.Wrap
+    }
+
+    Text {
+        objectName: "live-translation-simul-stats"
+        Layout.fillWidth: true
+        visible: root.translation && root.translation.enabled && root.simul
+        text: !root.translation ? "" : qsTr("%1 · 最近 10 条平均延迟 %2 ms · 会话重建 %3 次")
+            .arg(root.translation.simulConnected ? qsTr("已连接") : qsTr("未连接"))
+            .arg(Math.round(root.translation.simulLatencyMs ?? 0))
+            .arg(root.translation.simulRebuilds ?? 0)
         color: Theme.t2
         font.family: Theme.fontUi
         font.pixelSize: Theme.fsBody

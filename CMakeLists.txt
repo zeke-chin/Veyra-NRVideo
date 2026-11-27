@@ -151,6 +151,13 @@ target_link_libraries(veyra_screen_text_tests PRIVATE veyra_base)
 add_executable(veyra_caption_presenter_tests tests/unit/CaptionPresenterTests.cpp)
 target_compile_features(veyra_caption_presenter_tests PRIVATE cxx_std_20)
 
+# Hy-SimulMT live translation: caption line assembly and WebSocket framing (no Qt).
+add_executable(veyra_simul_caption_tests tests/unit/SimulCaptionTests.cpp)
+target_compile_features(veyra_simul_caption_tests PRIVATE cxx_std_20)
+if(MSVC)
+  target_compile_options(veyra_simul_caption_tests PRIVATE /utf-8)
+endif()
+
 add_executable(veyra_export_timeline_tests tests/unit/ExportTimelineTests.cpp)
 target_compile_features(veyra_export_timeline_tests PRIVATE cxx_std_20)
 target_link_libraries(veyra_export_timeline_tests PRIVATE veyra_base)
@@ -1416,6 +1423,8 @@ if(VEYRA_BUILD_QML_UI AND Qt6_FOUND)
     src/ui/LiveSentences.cpp src/ui/LiveSentences.h
     src/ui/LiveAsr.cpp src/ui/LiveAsr.h
     src/ui/AsrAudioTap.cpp src/ui/AsrAudioTap.h
+    src/ui/HySimulMT.cpp src/ui/HySimulMT.h
+    src/ui/SimulWebSocket.cpp src/ui/SimulWebSocket.h src/ui/SimulWsCodec.h src/ui/SimulCaption.h
     src/ui/AsrModels.cpp src/ui/AsrModels.h
     src/ui/AsrWorker.cpp src/ui/AsrWorker.h
     src/ui/TranslationAssets.cpp src/ui/TranslationAssets.h
