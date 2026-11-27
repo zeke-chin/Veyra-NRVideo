@@ -6,10 +6,10 @@
 
 ## 1. 等 CI 编完
 
-- 构建页面：https://github.com/zeke-chin/Veyra-NRVideo/actions/runs/46049600495
+- 构建页面：https://github.com/zeke-chin/Veyra-NRVideo/actions/runs/46056376632
 - 第一次构建要从源码编 FFmpeg，可能要几个小时（上限 300 分钟）。之后有缓存，会快很多。
 - 状态是绿色 ✓ 才能继续。红色 ✗ 时，把链接发给 Claude，或者运行
-  `gh run view 46049600495 -R zeke-chin/Veyra-NRVideo --log-failed` 把输出发过去。
+  `gh run view 46056376632 -R zeke-chin/Veyra-NRVideo --log-failed` 把输出发过去。
 - 改完代码要重新编译时：fork 页面 → Actions → **Windows build (reproducible)** → Run workflow → 分支选 `feat/hy-simulmt-live-translation`。只推送代码**不会**自动触发这个构建。
 
 ## 2. 下载 CI 产物
@@ -19,7 +19,7 @@
 方式二（命令行）：
 
 ```powershell
-gh run download 46049600495 -R zeke-chin/Veyra-NRVideo -n veyra-windows-ci-no-gpu-runtimes -D D:\VeyraTest\ci
+gh run download 46056376632 -R zeke-chin/Veyra-NRVideo -n veyra-windows-ci-no-gpu-runtimes -D D:\VeyraTest\ci
 ```
 
 下载到的是一个 zip，里面还有一层 `Veyra-<提交号>-win64-ci-no-gpu-runtimes.zip` 和 `SHA256SUMS.txt`。把里层 zip 解压到 `D:\VeyraTest\ci\pkg`。下面把解压出来的那一层目录（里面有 `veyra_qml_ui.exe`）叫做 **CI 目录**。
@@ -120,6 +120,6 @@ D:\VeyraTest\simulmt\veyra_qml_ui.exe
 
 ## 未验证事项
 
-- CI 是否能编过：第一次构建写这份文档时还在进行中。
+- CI：run 46056376632 编译通过（`veyra_qml_ui.exe` SHA256 `3b1c50d0…b850`），产物保留到 2027-02-25。
 - 「CI 编出的 exe 加上 2.2.1 的 DLL」能否正常启动：两边 Qt 都是 6.8.3，FFmpeg 也来自同一份 vcpkg 基线和补丁，按理一致，但没有实际验证过。启动失败时，换用 CI 目录里的全部 DLL 再试。
 - Hy-SimulMT 客户端没有连真实服务测过。
