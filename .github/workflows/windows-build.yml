@@ -57,6 +57,19 @@ jobs:
           if (Test-Path third_party_local) { throw 'third_party_local must not be tracked in Git' }
           scripts/ci/fetch-sdks.ps1 -VeyraRoot . -WorkRoot C:\sdk-src -ManifestOut C:\sdk-manifest.json
 
+      - name: Stage pinned CUDA driver headers (native VFG, compile only)
+        run: |
+          # cuda.h only: VFG loads nvcuda.dll from System32 at run time. Never committed or packaged.
+          $zip = 'C:\cuda_cudart.zip'
+          Invoke-WebRequest -UseBasicParsing -OutFile $zip `
+            'https://developer.download.nvidia.com/compute/cuda/redist/cuda_cudart/windows-x86_64/cuda_cudart-windows-x86_64-12.8.90-archive.zip'
+          $sha = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          if ($sha -ne '4a39058fd8519444a81cfc7ae055d136f48d1a31ffa41ae255b35b2edd61e13b') { throw "cuda_cudart SHA256 $sha" }
+          Expand-Archive $zip C:\cuda-src
+          $inc = (Get-ChildItem C:\cuda-src -Recurse -Filter cuda.h | Select-Object -First 1).DirectoryName
+          if (!$inc) { throw 'cuda.h missing from cuda_cudart' }
+          "CUDA_DRIVER_INCLUDE=$($inc -replace '\\','/')" >> $env:GITHUB_ENV
+
       - name: Install Qt ${{ env.QT_VERSION }}
         uses: jurplel/install-qt-action@d325aaf2a8baeeda41ad0b5d39f84a6af9bcf005 # v4.3.0
         with:
@@ -150,6 +163,7 @@ jobs:
             -DVEYRA_LIBDOVI_ROOT=C:/dovi `
             -DOPENSSL_ROOT_DIR=C:/v/installed/x64-windows-static `
             -DOPENSSL_USE_STATIC_LIBS=TRUE `
+            "-DVEYRA_CUDA_DRIVER_INCLUDE_DIR=$env:CUDA_DRIVER_INCLUDE" `
             "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR"
 
       - name: Build veyra_qml_ui, virtual camera and shaders

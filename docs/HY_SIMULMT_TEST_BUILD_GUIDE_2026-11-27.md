@@ -80,7 +80,7 @@ foreach ($f in Get-ChildItem $ci -Filter *.dll) {
 
 **不要动** `runtime\`（DLSS、XeSS 等专有运行库继续用安装包里经过审计的那份），也不要复制 `shaders` 和 `virtualcam`。这次没改着色器和虚拟摄像机。
 
-> run 46056376632 的 exe 还依赖 runner 预装的 `libcrypto-3-x64.dll`，包里没有，所以那次的产物在任何机器上都起不来。请改用提交 `3aeefd6a` 之后的构建。从那次开始 OpenSSL 是静态链接的，CI 还会检查 exe 依赖的 DLL 是否都在包里。
+> run 46056376632 的 exe 还依赖 runner 预装的 `libcrypto-3-x64.dll`，包里没有，所以那次的产物在任何机器上都起不来。请改用提交 `78226152` 之后的构建。从那次开始 OpenSSL 是静态链接的，CI 还会检查 exe 依赖的 DLL 是否都在包里。
 
 ## 5. Mac 端同传服务准备
 
