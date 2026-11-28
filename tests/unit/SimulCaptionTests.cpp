@@ -27,25 +27,17 @@ void captionCases() {
     }
     {
         SimulCaption c;
-        c.append(u"大家早上好。今天", u"", 0);
-        check(c.view().translated == u"大家早上好。", "finished line held while the next one starts");
-        c.tick(SimulCaption::holdMs - 1);
-        check(c.view().translated == u"大家早上好。", "still held before holdMs");
-        c.tick(SimulCaption::holdMs);
-        check(c.view().translated == u"今天", "next line replaces it after holdMs");
+        c.append(u"大家早上好。", u"", 0);
+        c.append(u"今天", u"", 2000);
+        check(c.view().translated == u"大家早上好。今天", "the previous sentence stays while the next streams");
+        c.tick(3000);
+        check(c.view().translated == u"大家早上好。今天", "tick does not move text");
     }
     {
         SimulCaption c;
         c.append(u"他说", u"", 0);
         c.append(u"：“走吧！”然后", u"", 100);
-        check(c.view().translated == u"他说：“走吧！”", "closing quote stays on the finished line");
-    }
-    {
-        SimulCaption c;
-        c.append(u"一。", u"", 0);
-        c.append(u"二。", u"", 100);
-        c.append(u"三。四", u"", 200);
-        check(c.view().translated == u"三。", "a burst skips to the newest finished line, no backlog");
+        check(c.view().translated == u"他说：“走吧！”然后", "closing quote kept with its sentence");
     }
     {
         SimulCaption c;
@@ -58,21 +50,37 @@ void captionCases() {
     }
     {
         SimulCaption c;
-        std::u16string longLine;
-        for (int i = 0; i < 30; ++i) longLine += u"字";
-        longLine += u"，";
-        for (int i = 0; i < 30; ++i) longLine += u"词";
-        c.append(longLine, u"", 0);
-        const auto shown = c.view().translated;
-        check(shown.size() == 31 && shown.back() == u'，', "a long line breaks after a comma past half width");
-        c.tick(SimulCaption::holdMs);
-        check(c.view().translated == longLine.substr(31), "remainder becomes the next line");
+        std::u16string first(30, u'甲'), second(30, u'乙');
+        c.append(first + u"。", u"", 0);
+        c.append(second + u"。", u"", 1000);
+        c.append(u"丙丙", u"", 2000);
+        check(c.view().translated == second + u"。丙丙", "a full line drops the oldest sentence whole");
+    }
+    {
+        SimulCaption c;
+        std::u16string a(20, u'甲'), b(30, u'乙');
+        c.append(a + u"，" + b + u"，丙丙", u"", 0);
+        check(c.view().translated == b + u"，丙丙", "without a sentence end the tail starts after a comma");
     }
     {
         SimulCaption c;
         std::u16string run(120, u'字');
         c.append(run, u"", 0);
-        check(c.view().translated.size() == SimulCaption::maxLineUnits / 2, "hard break at two lines without punctuation");
+        check(c.view().translated.size() == SimulCaption::maxLineUnits / 2, "hard cut at two lines without punctuation");
+    }
+    {
+        SimulCaption c;
+        std::u16string run;
+        for (int i = 0; i < 60; ++i) run += u"\U0001F600";
+        c.append(run, u"", 0);
+        const auto shown = c.view().translated;
+        check(!shown.empty() && !(shown.front() >= 0xDC00 && shown.front() <= 0xDFFF), "tail never starts inside a surrogate pair");
+    }
+    {
+        SimulCaption c;
+        c.append(u"只有原文", u"", 0);
+        c.append(u"", u"source only", 100);
+        check(c.view().translated == u"只有原文" && c.view().original == u"source only", "source-only output keeps the translation");
     }
     {
         SimulCaption c;
