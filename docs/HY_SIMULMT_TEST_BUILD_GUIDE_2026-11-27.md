@@ -65,7 +65,22 @@ Remove-Item "$dst\qml\Veyra" -Recurse
 Copy-Item "$ci\qml\Veyra" "$dst\qml\Veyra" -Recurse
 ```
 
-**只替换这两样**。不要复制 CI 目录里的其他 DLL、`shaders` 和 `virtualcam`。这次没改着色器和虚拟摄像机，用安装包里的那份就行。
+然后把 CI 目录**根目录**里的 DLL 覆盖进副本，被替换的原文件先移到 `_2.2.1-dlls`：
+
+```powershell
+$bak = "$dst\_2.2.1-dlls"; New-Item -ItemType Directory $bak -Force | Out-Null
+foreach ($f in Get-ChildItem $ci -Filter *.dll) {
+  $t = Join-Path $dst $f.Name
+  if (Test-Path $t) { if ((Get-FileHash $t).Hash -eq (Get-FileHash $f.FullName).Hash) { continue }; Move-Item $t $bak }
+  Copy-Item $f.FullName $dst
+}
+```
+
+为什么要换 DLL：CI 的 FFmpeg 动态依赖 `dovi.dll`、`z.dll`、`fribidi-0.dll`，2.2.1 里没有这几个，而且 2.2.1 的 FFmpeg 那几个 DLL 和 CI 版也不是同一份。只换 exe 的话会报 `0xC0000135`（缺 DLL），程序起不来（2026-11-28 实测）。根目录这些都是开源库或微软的可再发行组件。Qt 的 DLL 两边哈希完全一致。
+
+**不要动** `runtime\`（DLSS、XeSS 等专有运行库继续用安装包里经过审计的那份），也不要复制 `shaders` 和 `virtualcam`。这次没改着色器和虚拟摄像机。
+
+> run 46056376632 的 exe 还依赖 runner 预装的 `libcrypto-3-x64.dll`，包里没有，所以那次的产物在任何机器上都起不来。请改用提交 `3aeefd6a` 之后的构建。从那次开始 OpenSSL 是静态链接的，CI 还会检查 exe 依赖的 DLL 是否都在包里。
 
 ## 5. Mac 端同传服务准备
 

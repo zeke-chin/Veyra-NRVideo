@@ -113,7 +113,7 @@ jobs:
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: C:\vcache
-          key: vcpkg-${{ env.VCPKG_COMMIT }}-${{ env.OVERLAY_HASH }}-v2
+          key: vcpkg-${{ env.VCPKG_COMMIT }}-${{ env.OVERLAY_HASH }}-v3
           restore-keys: vcpkg-${{ env.VCPKG_COMMIT }}-${{ env.OVERLAY_HASH }}-
 
       - name: Build FFmpeg 9.0.1 (slices256, deinterlace, D3D12VA reference pool), dav1d, zlib and libass
@@ -126,7 +126,7 @@ jobs:
           C:\v\vcpkg.exe install --classic --overlay-ports=C:\vcpkg-overlay --clean-after-build `
             'ffmpeg[core,avcodec,avformat,avfilter,swresample,swscale,dav1d,zlib]:x64-windows' `
             'libass:x64-windows-static' `
-            'openssl:x64-windows-static-md'
+            'openssl:x64-windows-static'
           $list = C:\v\vcpkg.exe list --classic
           $list | Set-Content -Encoding utf8 C:\vcpkg-list.txt
           $list | Write-Host
@@ -137,7 +137,7 @@ jobs:
         uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: C:\vcache
-          key: vcpkg-${{ env.VCPKG_COMMIT }}-${{ env.OVERLAY_HASH }}-v2
+          key: vcpkg-${{ env.VCPKG_COMMIT }}-${{ env.OVERLAY_HASH }}-v3
 
       - name: Configure (preset x64-release)
         run: |
@@ -148,7 +148,7 @@ jobs:
             -DVEYRA_FFMPEG_ROOT=C:/v/installed/x64-windows `
             -DVEYRA_LIBASS_ROOT=C:/v/installed/x64-windows-static `
             -DVEYRA_LIBDOVI_ROOT=C:/dovi `
-            -DOPENSSL_ROOT_DIR=C:/v/installed/x64-windows-static-md `
+            -DOPENSSL_ROOT_DIR=C:/v/installed/x64-windows-static `
             -DOPENSSL_USE_STATIC_LIBS=TRUE `
             "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR"
 
