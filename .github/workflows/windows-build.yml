@@ -113,7 +113,8 @@ jobs:
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: C:\vcache
-          key: vcpkg-${{ env.VCPKG_COMMIT }}-${{ env.OVERLAY_HASH }}-v1
+          key: vcpkg-${{ env.VCPKG_COMMIT }}-${{ env.OVERLAY_HASH }}-v2
+          restore-keys: vcpkg-${{ env.VCPKG_COMMIT }}-${{ env.OVERLAY_HASH }}-
 
       - name: Build FFmpeg 9.0.1 (slices256, deinterlace, D3D12VA reference pool), dav1d, zlib and libass
         env:
@@ -124,7 +125,8 @@ jobs:
           # --classic: vcpkg.json in the repo root would otherwise force manifest mode.
           C:\v\vcpkg.exe install --classic --overlay-ports=C:\vcpkg-overlay --clean-after-build `
             'ffmpeg[core,avcodec,avformat,avfilter,swresample,swscale,dav1d,zlib]:x64-windows' `
-            'libass:x64-windows-static'
+            'libass:x64-windows-static' `
+            'openssl:x64-windows-static-md'
           $list = C:\v\vcpkg.exe list --classic
           $list | Set-Content -Encoding utf8 C:\vcpkg-list.txt
           $list | Write-Host
@@ -135,7 +137,7 @@ jobs:
         uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: C:\vcache
-          key: vcpkg-${{ env.VCPKG_COMMIT }}-${{ env.OVERLAY_HASH }}-v1
+          key: vcpkg-${{ env.VCPKG_COMMIT }}-${{ env.OVERLAY_HASH }}-v2
 
       - name: Configure (preset x64-release)
         run: |
@@ -146,6 +148,8 @@ jobs:
             -DVEYRA_FFMPEG_ROOT=C:/v/installed/x64-windows `
             -DVEYRA_LIBASS_ROOT=C:/v/installed/x64-windows-static `
             -DVEYRA_LIBDOVI_ROOT=C:/dovi `
+            -DOPENSSL_ROOT_DIR=C:/v/installed/x64-windows-static-md `
+            -DOPENSSL_USE_STATIC_LIBS=TRUE `
             "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR"
 
       - name: Build veyra_qml_ui, virtual camera and shaders
@@ -185,6 +189,13 @@ jobs:
             }
           }
           Copy-Item "$env:VCToolsRedistDir\x64\Microsoft.VC143.CRT\*.dll" $stage
+          # The runner has its own DLLs on PATH (OpenSSL, MinGW...). Fail here rather than ship an
+          # exe that only starts on the runner.
+          $missing = & dumpbin /nologo /dependents "$stage\veyra_qml_ui.exe" |
+            ForEach-Object { $_.Trim() } | Where-Object { $_ -match '\.dll$' } |
+            Where-Object { $_ -notmatch '^(api|ext)-ms-' } |
+            Where-Object { !(Test-Path (Join-Path $stage $_)) -and !(Test-Path (Join-Path "$env:WINDIR\System32" $_)) }
+          if ($missing) { throw "veyra_qml_ui.exe imports DLLs absent from the package: $($missing -join ', ')" }
           foreach ($f in 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'README.md', 'README_EN.md') { Copy-Item $f $stage }
           @'
           Veyra Windows CI build for development testing.
